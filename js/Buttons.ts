@@ -65,6 +65,55 @@ function _pdfMake() {
 	return usePdfmake || (window as any).pdfMake;
 }
 
+/**
+ * Get the element that has focus, looking into open shadow roots (where
+ * `document.activeElement` would give the shadow host).
+ *
+ * @returns The focused element
+ */
+function activeElement() {
+	let active = document.activeElement;
+
+	while (active && active.shadowRoot && active.shadowRoot.activeElement) {
+		active = active.shadowRoot.activeElement;
+	}
+
+	return active;
+}
+
+/**
+ * Get the element an event originated from. For listeners outside of a shadow
+ * root, `e.target` is retargeted to the shadow host.
+ *
+ * @param e Event (native or jQuery)
+ * @returns The originating element
+ */
+function eventTarget(e: any): HTMLElement {
+	let original = e.originalEvent || e;
+	let path = original.composedPath ? original.composedPath() : [];
+
+	return path.length ? path[0] : e.target;
+}
+
+/**
+ * Select elements in the document and, if the given node is inside a shadow
+ * root, also in that shadow root (which document selectors can't see into).
+ *
+ * @param node Node to get the shadow root from
+ * @param selector CSS selector
+ * @returns Matching elements
+ */
+function selectWithRoot(node: Node | undefined, selector: string) {
+	let result = Dom.s(selector);
+	let root = node && node.getRootNode ? node.getRootNode() : document;
+
+	if (root !== document && (root as ShadowRoot).querySelectorAll) {
+		result.add(Array.from((root as ShadowRoot).querySelectorAll(selector)));
+	}
+
+	return result;
+}
+
 export function fadeIn(
 	el: Dom,
 	duration: number = 400,
@@ -118,7 +167,7 @@ export default class Buttons {
 			fadeIn(div, fade);
 		}
 		else {
-			fadeOut(Dom.s('div.' + className), fade, function () {
+			fadeOut(selectWithRoot(insertPoint, 'div.' + className), fade, function () {
 				this.classRemove(className).remove();
 			});
 		}
@@ -506,15 +555,22 @@ export default class Buttons {
 		var close = function () {
 			closed = true;
 
-			fadeOut(Dom.s(containerSelector), options.fade, function () {
-				this.detach();
-			});
+			fadeOut(
+				selectWithRoot(hostButtonNode.get(0), containerSelector),
+				options.fade,
+				function () {
+					this.detach();
+				}
+			);
 
 			dt.buttons('[aria-haspopup="dialog"][aria-expanded="true"]')
 				.nodes()
 				.attr('aria-expanded', 'false');
 
-			Dom.s('div.dt-button-background').off('click.dtb-collection');
+			selectWithRoot(
+				hostButtonNode.get(0),
+				'div.dt-button-background'
+			).off('click.dtb-collection');
 			Buttons.background(
 				false,
 				options.backgroundClassName,
@@ -789,7 +845,7 @@ export default class Buttons {
 		// background element, iOS Safari will ignore the body click
 		// listener below. An empty function here is all that is
 		// required to make it work...
-		Dom.s('div.dt-button-background').on(
+		selectWithRoot(hostButtonNode.get(0), 'div.dt-button-background').on(
 			'click.dtb-collection',
 			function () {}
 		);
@@ -819,15 +875,17 @@ export default class Buttons {
 						return;
 					}
 
+					let target = eventTarget(e);
+
 					if (
 						// Background click
-						Dom.s(e.target).classHas('dt-button-background') ||
-						Dom.s(e.target).classHas('dtb-popover-close') ||
+						Dom.s(target).classHas('dt-button-background') ||
+						Dom.s(target).classHas('dtb-popover-close') ||
 						// If not the current display element, or in the
 						// modal then somehow they have clicked behind the
 						// background
-						(e.target !== display.get(0) &&
-							display.find(e.target).count() === 0)
+						(target !== display.get(0) &&
+							display.find(target).count() === 0)
 					) {
 						close();
 					}
@@ -842,7 +900,7 @@ export default class Buttons {
 					var elements = content.find(
 						'a, button, input, select, textarea'
 					);
-					var active = document.activeElement as HTMLElement;
+					var active = activeElement() as HTMLElement;
 					var first = elements.eq(0);
 					var last = elements.eq(elements.count() - 1);
 
